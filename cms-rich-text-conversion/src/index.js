@@ -48,8 +48,35 @@ function richTextToPlainText(input) {
   return documentToPlainTextString(ensureJSON(input))
 }
 
+function decodeEntities(value) {
+  if (typeof value !== 'string' || value.indexOf('&') === -1) {
+    return value;
+  }
+  // DOMParser documents are inert, and the <div> keeps leading whitespace that a bare body would drop
+  const parsed = new DOMParser().parseFromString(`<div>${value}</div>`, 'text/html');
+  return parsed.body.firstChild.textContent;
+}
+
+// INFO: parseHtml leaves entities encoded (`Don&#39;t`, `?a=1&amp;b=2`) in text and hrefs,
+// except inside <code>, which it already decodes itself
+function decodeHtmlEntities(node) {
+  if (node.nodeType === 'text') {
+    const isCode = (node.marks || []).some((mark) => mark.type === 'code');
+    return isCode ? node : { ...node, value: decodeEntities(node.value) };
+  }
+
+  const next = { ...node };
+  if (node.data && typeof node.data.uri === 'string') {
+    next.data = { ...node.data, uri: decodeEntities(node.data.uri) };
+  }
+  if (Array.isArray(node.content)) {
+    next.content = node.content.map(decodeHtmlEntities);
+  }
+  return next;
+}
+
 function htmlToRichTextDoc(input) {
-  const document = parseHtml(input);
+  const document = decodeHtmlEntities(parseHtml(input));
   if (typeof input !== 'string') {
     return document;
   }
